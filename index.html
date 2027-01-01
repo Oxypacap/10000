@@ -22,7 +22,8 @@ svg{width:100%;height:auto;margin-top:8px}
 .msg{background:var(--gold);color:#1d241f;border-radius:12px;padding:8px 12px;margin-bottom:8px;font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}input{flex:1;min-width:0;font-size:18px}
 dialog{margin:auto;border:0;border-radius:20px;padding:24px;background:var(--ivory);color:var(--ink);text-align:center;width:min(90%,360px)}dialog::backdrop{background:#000a}dialog button{width:100%;margin-top:10px}
-#ban{display:block;width:100%;aspect-ratio:4/1;object-fit:cover;border-radius:14px;margin-bottom:8px}#ban+header h1{visibility:hidden}
+#ban{display:block;width:100%;aspect-ratio:4/1;object-fit:cover;border-radius:14px;margin-bottom:8px}#ban+h1{display:none}
+#menu{margin:0 0 10px}#menu button{flex:1;font-size:22px;padding:8px 0}
 .saisie{position:sticky;bottom:0;background:var(--deep);padding:8px 0 calc(env(safe-area-inset-bottom) + 6px);border-radius:14px 14px 0 0}
 .saisie .card{padding:6px 10px}.saisie h2{font-size:17px}.saisie .big{font-size:30px;min-height:36px}.saisie .pad{gap:6px;margin-top:6px}.saisie .pad button{font-size:21px;padding:8px}.saisie .pad .q{font-size:15px;padding:5px}
 .rank{margin:0 0 8px}.rank li{padding:5px 10px}
@@ -39,8 +40,10 @@ dialog{margin:auto;border:0;border-radius:20px;padding:24px;background:var(--ivo
 #flash span{font-size:52px}#flash h2{font-size:34px}#flash p{font-size:19px;font-weight:700;margin:10px 0}
 @keyframes blink{50%{background:var(--gold);color:#1d241f}}
 @media(prefers-reduced-motion:reduce){#flash div{animation:none}}
+.saisie .cadre{height:178px;overflow:hidden}.saisie .info{display:block;height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.saisie .big{height:38px;line-height:38px}
+.saisie .des{height:56px}.saisie .act button{padding:12px 6px;white-space:nowrap;font-size:15px}.saisie .act .undo{flex:0 0 52px;font-size:20px}
 </style></head><body><main>
-<img id="ban" src="entete.jpg" alt="10 000" onerror="this.remove()"><header><h1>10 000</h1><div class="row"><button data-a="theme" aria-label="Mode sombre">◐</button><button data-a="new">Nouvelle</button></div></header>
+<img id="ban" src="entete.jpg" alt="10 000" onerror="this.remove()"><h1>10 000</h1><nav id="menu" aria-label="Menu"></nav>
 <div id="app"></div></main><dialog id="win"></dialog><div id="flash" role="alert" hidden></div>
 <script>
 const C=['#4ea8ff','#ff6b5e','#59c96b','#f2c14e','#c98b5a','#ff9a3c','#b9c0c7','#ff85b8','#b48cff'];
@@ -53,19 +56,19 @@ const fmt=n=>n.toLocaleString('fr-FR');
 
 // Tous les scores sont recalculés à partir de la liste des tours
 function replay(){
-  const P=S.names.map(n=>({n,t:0,in:false,x:0,c:[]})),G=[P.map(()=>0)];let msg=[];
+  const P=S.names.map(n=>({n,t:0,in:false,x:0,c:[],cr:0,pen:0,gf:0,gs:0})),G=[P.map(()=>0)];let msg=[];
   S.moves.forEach((m,i)=>{
     const a=P[m.p],before=a.t;let cell;msg=[];
     {
       if(!m.v||a.t+m.v>10000||(!a.in&&m.v<(S.min||450))){
-        cell='✗';
-        if(++a.x==3){a.x=0;a.t-=1000;msg.push(`Trois croix : ${a.n} perd 1 000`)}
+        cell='✗';a.cr++;
+        if(++a.x==3){a.x=0;a.t-=1000;a.pen++;msg.push(`Trois croix : ${a.n} perd 1 000`)}
       }else{a.in=true;a.x=0;a.t+=m.v;cell=m.v}
     }
     if(a.t!=before){
       let cur=a,o;
       while(cur.t&&cur.t<10000&&(o=P.find(q=>q!==cur&&q.t===cur.t))){
-        o.t-=1000;msg.push(`${cur.n} gomme ${o.n} : −1 000`);cur=o;
+        o.t-=1000;cur.gf++;o.gs++;msg.push(`${cur.n} gomme ${o.n} : −1 000`);cur=o;
       }
     }
     a.c.push({v:cell,i});G.push(P.map(p=>p.t));
@@ -94,14 +97,20 @@ const smallest=r=>r.includes(5)?50:r.includes(1)?100:100*([2,3,4,6].find(f=>r.fi
 function throwDice(){
   const d=S.dice;d.roll=Array.from({length:d.left},()=>1+Math.floor(Math.random()*6));d.sel=[];anim=true;render();anim=false;
 }
+const btn=(a,t,c='',off=false,label='')=>`<button class="${c}" data-a="${a}" ${off?'disabled':''} ${label?`aria-label="${label}"`:''}>${t}</button>`;
+const undoBtn=()=>btn('undo','↶','undo',!S.log.length&&!S.dice,'Annuler');
+const face=(f)=>[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${f&&{1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[f].includes(c)?'on':''}"></i>`).join('');
+// Cadre unique, de hauteur fixe, pour tous les modes
+function card(p,k,label,big,info){
+  return`<div class="card cadre" style="border-top:8px solid ${C[k]}">${head(p,label)}<div class="big" aria-live="polite">${big}</div><small class="info">${info}</small></div>`;
+}
 function dicePanel(p,k){
   const d=S.dice,pts=score(d.sel.map(i=>d.roll[i])),total=d.turn+Math.max(0,pts),m=smallest(d.roll);
   const bust=!m||p.t+d.turn+m>10000,over=p.t+total>10000,ok=pts>0&&!over,low=!p.in&&total<(S.min||450);
-  const pips={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
-  const info=bust?(m?'Dépasse 10 000 : croix':'Aucun point : tour perdu'):pts<0?'Un dé choisi ne rapporte rien':over?'Dépasse 10 000 : gardez moins de dés':!d.sel.length?'Touchez les dés à garder':low?'Il faut '+(S.min||450)+' pour entrer':'Noter ou relancer';
-  return`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,'Au tour de')}<div class="big" aria-live="polite">${fmt(bust?0:total)}</div><small>${info}</small></div>
-  <div class="des ${anim?'anim':''}">${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${pips[f].includes(c)?'on':''}"></i>`).join('')}</button>`).join('')}</div>
-  <div class="act">${bust?'<button class="red" data-a="cross">✗ Joueur suivant</button>':`<button data-a="again" ${ok?'':'disabled'}>🎲 Relancer ${d.left-d.sel.length||5} dé(s)</button><button class="gold" data-a="keep" ${ok&&!low?'':'disabled'}>Noter ${fmt(total)}</button>`}</div></div>`;
+  const info=bust?(m?'Dépasse 10 000 : croix':'Aucun point : tour perdu'):pts<0?'Un dé choisi ne rapporte rien':over?'Trop de points : gardez moins de dés':!d.sel.length?'Touchez les dés à garder':low?'Il faut '+(S.min||450)+' pour entrer':'Noter ou relancer';
+  return`<div class="saisie">${card(p,k,'Au tour de',fmt(bust?0:total),info)}
+  <div class="des ${anim?'anim':''}">${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${face(f)}</button>`).join('')}</div>
+  <div class="act">${undoBtn()}${bust?btn('cross','✗ Suivant','red'):btn('again',`🎲 Relancer ${d.left-d.sel.length||5}`,'',!ok)+btn('keep',`✓ Noter ${fmt(total)}`,'gold',!ok||low)}</div></div>`;
 }
 
 function flash(list){
@@ -138,22 +147,23 @@ function head(p,label){
   <div class="infos"><span aria-label="${p.x} croix sur 3">${[0,1,2].map(i=>`<i class="${i<p.x?'on':''}">✗</i>`).join('')}</span><small>${p.in?'':'Il faut '+(S.min||450)+' pour entrer'}</small></div>`;
 }
 
-function starters(p){
-  const r=S.moves.at(-1)?.r;
-  const btn=(a,t,off='',c='gold')=>`<button class="${c}" data-a="${a}" style="grid-column:span 3" ${off}>${t}</button>`;
-  if(!r)return btn('roll','🎲 Lancer les dés');
-  return btn('resume',`↪ Reprendre ${fmt(r.turn)} pts avec ${r.left} dé(s)`,p.t+r.turn+50>10000?'disabled':'')+btn('roll','🎲 Repartir de 0 avec 5 dés','','');
-}
-
 function game({P,turn}){
   const k=edit!==null?S.moves[edit].p:turn,p=P[k];
   const key=(t,a,v='',c='')=>`<button class="${c}" data-a="${a}" data-v="${v}">${t}</button>`;
-  const card=p&&edit===null&&S.dice?dicePanel(p,k):p&&S.mode=='virtuel'?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,'Au tour de')}</div><div class="pad">${starters(p)}</div></div>`:p?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,edit!==null?'Correction':'Au tour de')}<div class="big" aria-live="polite">${val?fmt(+val):'0'}</div></div>
-  <div class="pad">${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
-  ${[1,2,3,4,5,6,7,8,9].map(d=>key(d,'digit',d)).join('')}${key('⌫','del')}${key(0,'digit',0)}${key('50','digit','50')}
-  ${key('✗ Croix','cross','','red')}<button class="gold" data-a="ok" style="grid-column:span 2">Valider</button></div></div>`:'<div class="saisie"><div class="card"><h2>Partie terminée</h2></div></div>';
+  let zone;
+  if(!p)zone=`<div class="saisie"><div class="card"><h2>Partie terminée</h2></div><div class="act">${undoBtn()}</div></div>`;
+  else if(edit===null&&S.dice)zone=dicePanel(p,k);
+  else if(S.mode=='virtuel'){
+    const r=S.moves.at(-1)?.r;
+    zone=`<div class="saisie">${card(p,k,'Au tour de',r?fmt(r.turn):'0',r?'Reprendre ce score ou repartir de 0 ?':'Lancez les dés')}
+    <div class="des">${Array.from({length:r?r.left:5},()=>`<button class="die" disabled aria-hidden="true">${face(0)}</button>`).join('')}</div>
+    <div class="act">${undoBtn()}${r?btn('resume',`↪ ${fmt(r.turn)} · ${r.left} 🎲`,'gold',p.t+r.turn+50>10000,'Reprendre le score')+btn('roll','⟳ 0 · 5 🎲','',false,'Repartir de zéro'):btn('roll','🎲 Lancer les dés','gold')}</div></div>`;
+  }else zone=`<div class="saisie">${card(p,k,edit!==null?'Correction':'Au tour de',val?fmt(+val):'0','Saisissez les points du tour')}
+    <div class="pad">${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
+    ${[1,2,3,4,5,6,7,8,9].map(d=>key(d,'digit',d)).join('')}${key('⌫','del')}${key(0,'digit',0)}${key('50','digit','50')}</div>
+    <div class="act" style="margin-top:6px">${undoBtn()}${btn('cross','✗ Croix','red')}${btn('ok','✓ Valider','gold')}</div></div>`;
   const rank=P.map((q,i)=>({...q,i})).sort((a,b)=>b.t-a.t);
-  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol><button data-a="undo" ${S.log.length||S.dice?'':'disabled'} style="width:100%;margin-bottom:8px">↶ Annuler</button>`+card;
+  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol>`+zone;
 }
 
 function sheet({P}){
@@ -163,22 +173,29 @@ function sheet({P}){
   <tr>${P.map(p=>`<th>${fmt(p.t)}</th>`).join('')}</tr></table></div>`;
 }
 
+function stats(P){
+  const pts=p=>p.c.map(c=>c.v).filter(Number);
+  const rows=[['🎯 Tours joués',p=>p.c.length],['🔝 Meilleur tour',p=>Math.max(0,...pts(p))],['📊 Moyenne par tour marqué',p=>Math.round(pts(p).reduce((a,b)=>a+b,0)/(pts(p).length||1))],['✗ Croix',p=>p.cr],['💥 Pénalités 3 croix',p=>p.pen],['🧽 Gommages infligés',p=>p.gf],['😖 Gommages subis',p=>p.gs]];
+  return`<div class="card scroll" style="margin-top:10px"><h2>Statistiques</h2><table>${rows.map(([t,f])=>`<tr><th colspan="${P.length}" style="text-align:left;border:0;font-size:13px">${t}</th></tr><tr>${P.map((p,i)=>`<td><small style="color:${C[i]}">●</small> <small>${esc(p.n)}</small><br><b>${fmt(f(p))}</b></td>`).join('')}</tr>`).join('')}</table></div>`;
+}
+
 function chart({P,G}){
   const all=G.flat(),lo=Math.min(0,...all),hi=Math.max(1000,...all);
   const x=i=>45+i*305/Math.max(1,G.length-1),y=v=>15+(hi-v)*270/(hi-lo);
   return`<div class="card"><svg viewBox="0 0 360 300" role="img" aria-label="Évolution des scores">
   ${[lo,0,(hi+lo)/2,hi].map(v=>`<path d="M45 ${y(v)}H350" stroke="#8886"/><text x="0" y="${y(v)+4}" font-size="11" fill="currentColor">${Math.round(v)}</text>`).join('')}
   ${P.map((p,i)=>`<polyline fill="none" stroke="${C[i]}" stroke-width="3" points="${G.map((g,j)=>x(j)+','+y(g[i])).join(' ')}"/>`).join('')}</svg>
-  <div class="chips">${P.map((p,i)=>`<span><span style="color:${C[i]}">●</span> ${esc(p.n)}</span>`).join('')}</div></div>`;
+  <div class="chips">${P.map((p,i)=>`<span><span style="color:${C[i]}">●</span> ${esc(p.n)}</span>`).join('')}</div></div>`+stats(P);
 }
 
 function render(){
   store('game',S);
+  const m=(a,v,icon,label,on)=>`<button class="${on?'gold':''}" data-a="${a}" data-v="${v}" aria-label="${label}" title="${label}">${icon}</button>`;
+  $('#menu').innerHTML=(S.on?m('tab','jeu','🎲','Jeu',tab=='jeu')+m('tab','feuille','📋','Scores',tab=='feuille')+m('tab','graph','📊','Graphique et statistiques',tab=='graph'):'')+m('theme','','🌓','Mode clair ou sombre')+(S.on?m('new','','➕','Nouvelle partie'):'');
   if(!S.on){$('#app').innerHTML=setup();return}
   const R=replay();
   if(edit===null&&S.dice&&S.dice.p!==R.turn){S.dice=null;store('game',S)}
   $('#app').innerHTML=note.map(m=>`<div class="msg" role="status">${esc(m)}</div>`).join('')+
-  `<nav>${[['jeu','Jeu'],['feuille','Scores'],['graph','Graphique']].map(([k,t])=>`<button class="${tab==k?'gold':''}" data-a="tab" data-v="${k}">${t}</button>`).join('')}</nav>`+
   ({jeu:game,feuille:sheet,graph:chart})[tab](R);
 }
 
