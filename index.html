@@ -26,6 +26,11 @@ dialog{margin:auto;border:0;border-radius:20px;padding:24px;background:var(--ivo
 .saisie{position:sticky;bottom:0;background:var(--deep);padding:8px 0 calc(env(safe-area-inset-bottom) + 6px);border-radius:14px 14px 0 0}
 .saisie .card{padding:6px 10px}.saisie h2{font-size:17px}.saisie .big{font-size:30px;min-height:36px}.saisie .pad{gap:6px;margin-top:6px}.saisie .pad button{font-size:21px;padding:8px}.saisie .pad .q{font-size:15px;padding:5px}
 .rank{margin:0 0 8px}.rank li{padding:5px 10px}
+.des{display:flex;justify-content:center;gap:8px;margin:12px 0}
+.saisie .die{width:56px;height:56px;padding:7px;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);place-items:center;background:#fffdf5;border-radius:12px}
+.die i{width:9px;height:9px;border-radius:50%}.die i.on{background:#1d241f}.die.sel{background:var(--gold);transform:translateY(-6px)}.saisie .die:disabled{opacity:.5}
+.anim .die{animation:roll .45s ease-out}@keyframes roll{from{transform:rotate(-200deg) scale(.6)}}
+.act{display:flex;gap:8px}.act button{flex:1}select{border-radius:10px;padding:8px;background:var(--ivory);color:var(--ink);border:1px solid #8888}
 </style></head><body><main>
 <img id="ban" src="entete.jpg" alt="10 000" onerror="this.remove()"><header><h1>10 000</h1><div class="row"><button data-a="theme" aria-label="Mode sombre">◐</button><button data-a="new">Nouvelle</button></div></header>
 <div id="app"></div></main><dialog id="win"></dialog>
@@ -42,9 +47,9 @@ const fmt=n=>n.toLocaleString('fr-FR');
 function replay(){
   const P=S.names.map(n=>({n,t:0,in:false,x:0,c:[]})),G=[P.map(()=>0)];let msg=[];
   S.moves.forEach((m,i)=>{
-    const a=P[m.p],before=a.t;let cell='–';msg=[];
-    if(a.in||m.v>=450){
-      if(!m.v||a.t+m.v>10000){
+    const a=P[m.p],before=a.t;let cell;msg=[];
+    {
+      if(!m.v||a.t+m.v>10000||(!a.in&&m.v<(S.min||450))){
         cell='✗';
         if(++a.x==3){a.x=0;a.t-=1000;msg.push(`Trois croix : ${a.n} perd 1 000`)}
       }else{a.in=true;a.x=0;a.t+=m.v;cell=m.v}
@@ -63,10 +68,38 @@ function replay(){
   return{P,G,turn,msg};
 }
 
-function play(v){
+let anim=false;
+function score(a){
+  if(!a.length)return 0;
+  const s=[...a].sort().join('');
+  if(s=='12345'||s=='23456')return 1500;
+  let t=0;
+  for(let f=1;f<=6;f++){
+    let n=a.filter(x=>x==f).length;
+    if(n>=3){t+=f==1?1000:f*100;n-=3}
+    if(n){if(f==1)t+=100*n;else if(f==5)t+=50*n;else return -1}
+  }
+  return t;
+}
+const scores=(f,r)=>f==1||f==5||r.filter(x=>x==f).length>=3||score(r)==1500;
+const smallest=r=>r.includes(5)?50:r.includes(1)?100:100*([2,3,4,6].find(f=>r.filter(x=>x==f).length>=3)||0);
+function throwDice(){
+  const d=S.dice;d.roll=Array.from({length:d.left},()=>1+Math.floor(Math.random()*6));d.sel=[];anim=true;render();anim=false;
+}
+function dicePanel(p,k){
+  const d=S.dice,pts=score(d.sel.map(i=>d.roll[i])),total=d.turn+Math.max(0,pts),m=smallest(d.roll);
+  const bust=!m||p.t+d.turn+m>10000,over=p.t+total>10000,ok=pts>0&&!over,low=!p.in&&total<(S.min||450);
+  const pips={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
+  const info=bust?(m?'Dépasse 10 000 : croix':'Aucun point : tour perdu'):pts<0?'Un dé choisi ne rapporte rien':over?'Dépasse 10 000 : gardez moins de dés':!d.sel.length?'Touchez les dés à garder':low?'Il faut '+(S.min||450)+' pour entrer':'Noter ou relancer';
+  return`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}"><h2>${esc(p.n)} : ${fmt(p.t)}</h2><div class="big" aria-live="polite">${fmt(bust?0:total)}</div><small>${info}</small></div>
+  <div class="des ${anim?'anim':''}">${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${pips[f].includes(c)?'on':''}"></i>`).join('')}</button>`).join('')}</div>
+  <div class="act">${bust?'<button class="red" data-a="cross">✗ Joueur suivant</button>':`<button data-a="again" ${ok?'':'disabled'}>🎲 Relancer ${d.left-d.sel.length||5} dé(s)</button><button class="gold" data-a="keep" ${ok&&!low?'':'disabled'}>Noter ${fmt(total)}</button>`}</div></div>`;
+}
+
+function play(v,r){
   const before=replay();
-  if(edit!==null){S.log.push({i:edit,v:S.moves[edit].v});S.moves[edit].v=v;edit=null}
-  else{if(before.turn<0)return;S.log.push(null);S.moves.push({p:before.turn,v})}
+  if(edit!==null){S.log.push({i:edit,v:S.moves[edit].v,r:S.moves[edit].r});S.moves[edit].v=v;delete S.moves[edit].r;edit=null}
+  else{if(before.turn<0)return;S.dice=null;S.log.push(null);S.moves.push({p:before.turn,v,r})}
   const after=replay();note=after.msg;val='';
   const w=after.P.filter((p,i)=>p.t==10000&&before.P[i].t!=10000);
   render();
@@ -82,20 +115,27 @@ function setup(){
   <div class="chips">${free.map(n=>`<button data-a="pick" data-v="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
   <small>Touchez un nom ci-dessous pour le retirer. L’ordre est celui du jeu.</small>
   <div class="chips">${S.names.map((n,i)=>`<button data-a="drop" data-v="${i}" style="border-left:8px solid ${C[i]}">${i+1}. ${esc(n)}</button>`).join('')}</div>
-  <button class="gold" data-a="start" style="width:100%" ${S.names.length?'':'disabled'}>Lancer la partie</button></div>`;
+  <p style="margin-bottom:12px">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p><button class="gold" data-a="start" style="width:100%" ${S.names.length?'':'disabled'}>Lancer la partie</button></div>`;
+}
+
+function starters(p){
+  const r=S.moves.at(-1)?.r;
+  const btn=(a,t,off='',c='gold')=>`<button class="${c}" data-a="${a}" style="grid-column:span 3" ${off}>${t}</button>`;
+  if(!r)return btn('roll','🎲 Lancer les dés');
+  return btn('resume',`↪ Reprendre ${fmt(r.turn)} pts avec ${r.left} dé(s)`,p.t+r.turn+50>10000?'disabled':'')+btn('roll','🎲 Repartir de 0 avec 5 dés','','');
 }
 
 function game({P,turn}){
   const k=edit!==null?S.moves[edit].p:turn,p=P[k];
   const key=(t,a,v='',c='')=>`<button class="${c}" data-a="${a}" data-v="${v}">${t}</button>`;
-  const card=p?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}"><small>${edit!==null?'Correction d’un tour de':'Au tour de'}</small><h2>${esc(p.n)}</h2>
-  <small>${fmt(p.t)} points, reste ${fmt(10000-p.t)}. ${p.in?'Croix : '+p.x+' / 3':'Il faut 450 pour entrer'}</small>
+  const card=p&&edit===null&&S.dice?dicePanel(p,k):p?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}"><small>${edit!==null?'Correction d’un tour de':'Au tour de'}</small><h2>${esc(p.n)}</h2>
+  <small>${fmt(p.t)} points, reste ${fmt(10000-p.t)}. Croix : ${p.x} / 3${p.in?'':'. Il faut '+(S.min||450)+' pour entrer'}</small>
   <div class="big" aria-live="polite">${val?fmt(+val):'0'}</div></div>
-  <div class="pad">${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
+  <div class="pad">${edit===null?starters(p):''}${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
   ${[1,2,3,4,5,6,7,8,9].map(d=>key(d,'digit',d)).join('')}${key('⌫','del')}${key(0,'digit',0)}${key('50','digit','50')}
   ${key('✗ Croix','cross','','red')}<button class="gold" data-a="ok" style="grid-column:span 2">Valider</button></div></div>`:'<div class="saisie"><div class="card"><h2>Partie terminée</h2></div></div>';
   const rank=P.map((q,i)=>({...q,i})).sort((a,b)=>b.t-a.t);
-  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol><button data-a="undo" ${S.log.length?'':'disabled'} style="width:100%;margin-bottom:8px">↶ Annuler</button>`+card;
+  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol><button data-a="undo" ${S.log.length||S.dice?'':'disabled'} style="width:100%;margin-bottom:8px">↶ Annuler</button>`+card;
 }
 
 function sheet({P}){
@@ -118,6 +158,7 @@ function render(){
   store('game',S);
   if(!S.on){$('#app').innerHTML=setup();return}
   const R=replay();
+  if(edit===null&&S.dice&&S.dice.p!==R.turn){S.dice=null;store('game',S)}
   $('#app').innerHTML=note.map(m=>`<div class="msg" role="status">${esc(m)}</div>`).join('')+
   `<nav>${[['jeu','Jeu'],['feuille','Scores'],['graph','Graphique']].map(([k,t])=>`<button class="${tab==k?'gold':''}" data-a="tab" data-v="${k}">${t}</button>`).join('')}</nav>`+
   ({jeu:game,feuille:sheet,graph:chart})[tab](R);
@@ -137,7 +178,12 @@ const act={
   add(){addName($('#name').value);$('#name')?.focus()},
   pick:addName,
   drop(i){S.names.splice(i,1);render()},
-  start(){S.on=true;tab='jeu';render()},
+  start(){S.min=+$('#min').value;S.on=true;tab='jeu';render()},
+  roll(){S.dice={p:replay().turn,turn:0,left:5};note=[];val='';throwDice()},
+  die(i){const a=S.dice.sel,j=a.indexOf(+i);j<0?a.push(+i):a.splice(j,1);render()},
+  again(){const d=S.dice;d.turn+=score(d.sel.map(i=>d.roll[i]));d.left=d.left-d.sel.length||5;throwDice()},
+  keep(){const d=S.dice,v=d.turn+score(d.sel.map(i=>d.roll[i]));play(v,{turn:v,left:d.left-d.sel.length||5})},
+  resume(){const r=S.moves.at(-1).r;S.dice={p:replay().turn,turn:r.turn,left:r.left};note=[];val='';throwDice()},
   digit(d){if((val+d).length<=5)val=String(+(val+d));render()},
   plus(q){val=String(Math.min(99950,+val+ +q));render()},
   del(){val=val.slice(0,-1);render()},
@@ -146,7 +192,8 @@ const act={
   undo(){
     $('#win').close();
     if(edit!==null)edit=null;
-    else if(S.log.length){const l=S.log.pop();if(l)S.moves[l.i].v=l.v;else S.moves.pop()}
+    else if(S.dice){if(confirm('Abandonner ce lancer ?'))S.dice=null}
+    else if(S.log.length){const l=S.log.pop();if(l)Object.assign(S.moves[l.i],{v:l.v,r:l.r});else S.moves.pop()}
     val='';note=[];render();
   },
   tab(t){tab=t;note=[];render()},
@@ -155,7 +202,7 @@ const act={
   close(){$('#win').close()},
   new(){
     if(S.on&&!confirm('Commencer une nouvelle partie ?'))return;
-    $('#win').close();S={names:S.names,moves:[],log:[],on:false};edit=null;val='';note=[];render();
+    $('#win').close();S={names:S.names,min:S.min,moves:[],log:[],on:false};edit=null;val='';note=[];render();
   },
   theme(){const d=document.documentElement.dataset.t!='dark';setTheme(d);store('dark',d)}
 };
