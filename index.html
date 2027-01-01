@@ -169,9 +169,9 @@ function play(v,r){
 function setup(){
   const free=known.filter(n=>!S.names.includes(n));
   return`<div class="card"><h2>Qui joue ?</h2><div class="row" style="margin-top:10px"><input id="name" maxlength="12" placeholder="Nouveau joueur" aria-label="Prénom"><button class="gold" data-a="add">Ajouter</button></div>
-  <p style="margin:8px 0"><small>Glissez ou touchez un nom pour le changer de liste. ▲ le fait monter, ✕ le supprime.</small></p>
+  <p style="margin:8px 0"><small>Glissez ou touchez un nom pour le changer de liste. ▲ le fait monter, ✕ le supprime, ✎ renomme un ordinateur.</small></p>
   <div class="listes"><div><h3>Disponibles</h3>${free.map(n=>`<div class="item"><button data-a="pick" data-v="${esc(n)}" data-sw="1">${esc(n)} →</button><button class="up" data-a="forget" data-v="${esc(n)}" aria-label="Supprimer ${esc(n)}">✕</button></div>`).join('')}</div>
-  <div><h3>Ordre de jeu</h3>${S.names.map((n,i)=>`<div class="item"><button data-a="drop" data-v="${i}" data-sw="-1" style="background:${C[i]};color:#111">${i+1}. ${esc(n)}</button>${i?`<button class="up" data-a="up" data-v="${i}" aria-label="Monter">▲</button>`:''}</div>`).join('')}</div></div>
+  <div><h3>Ordre de jeu</h3>${S.names.map((n,i)=>`<div class="item"><button data-a="drop" data-v="${i}" data-sw="-1" style="background:${C[i]};color:#111">${i+1}. ${esc(n)}${cpu(n)>=0?`<br><small>${LV[cpu(n)]}</small>`:''}</button>${cpu(n)>=0?`<button class="up" data-a="rename" data-v="${i}" aria-label="Renommer">✎</button>`:''}${i?`<button class="up" data-a="up" data-v="${i}" aria-label="Monter">▲</button>`:''}</div>`).join('')}</div></div>
   <p style="margin:12px 0">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p>
   <p style="margin-bottom:8px">Avec quels dés jouez-vous ?</p><div class="act" style="margin-bottom:12px">${[['reel','Dés réels'],['virtuel','Dés virtuels']].map(([k,t])=>`<button class="${S.mode==k?'gold':''}" data-a="mode" data-v="${k}">${t}</button>`).join('')}</div>
   ${S.mode=='virtuel'?`<p style="margin-bottom:6px">Ajouter un joueur ordinateur :</p><div class="act" style="margin-bottom:12px">${LV.map((l,i)=>`<button data-a="bot" data-v="${i}">🤖 ${l}</button>`).join('')}</div>`:''}<button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
@@ -247,7 +247,7 @@ function addName(n){
 }
 
 const LV=['Prudent','Équilibré','Audacieux'];
-const cpu=n=>LV.findIndex(l=>n.startsWith('🤖 '+l));
+const cpu=n=>S.cpu&&Object.hasOwn(S.cpu,n)?S.cpu[n]:LV.findIndex(l=>n.startsWith('🤖 '+l));
 let timer,odds;
 // Pour 1 à 5 dés : risque de ne rien marquer et gain moyen sinon (calcul exact)
 function table(){
@@ -302,7 +302,7 @@ const act={
   forget(n){if(confirm('Supprimer '+n+' des joueurs mémorisés ?')){known=known.filter(x=>x!==n);store('players',known);S.min=+$('#min').value;render()}},
   up(i){i=+i;S.min=+$('#min').value;[S.names[i-1],S.names[i]]=[S.names[i],S.names[i-1]];render()},
   drop(i){S.names.splice(i,1);render()},
-  bot(i){S.min=+$('#min').value;const base='🤖 '+LV[i];let n=base,k=2;while(S.names.includes(n))n=base+' '+k++;addName(n)},
+  bot(i){S.min=+$('#min').value;const base='🤖 '+LV[i];let n=base,k=2;while(S.names.includes(n))n=base+' '+k++;S.cpu={...S.cpu,[n]:+i};addName(n)},
   mode(m){S.min=+$('#min').value;if(m=='reel')S.names=S.names.filter(n=>cpu(n)<0);S.mode=m;render()},
   start(){S.min=+$('#min').value;S.on=true;tab='jeu';render()},
   roll(){S.dice={p:replay().turn,turn:0,left:5,kept:[]};note=[];val='';throwDice()},
@@ -327,11 +327,20 @@ const act={
   },
   tab(t){tab=t;note=[];render()},
   edit(i){if(S.mode=='virtuel')return;edit=+i;val=String(S.moves[i].v||'');tab='jeu';note=[];render()},
-  rename(i){if(cpu(S.names[i])>=0)return;const n=prompt('Nouveau nom',S.names[i])?.trim().slice(0,12);if(n&&!S.names.includes(n)){S.names[i]=n;render()}},
+  rename(i){
+    const old=S.names[i],lv=cpu(old);
+    let n=prompt('Nouveau nom',old.replace('🤖 ',''))?.replace('🤖','').trim().slice(0,12);
+    if(!n)return;
+    if(lv>=0)n='🤖 '+n;
+    if(S.names.some((x,j)=>j!=i&&x.toLowerCase()==n.toLowerCase()))return alert('Ce nom est déjà pris.');
+    if(lv>=0)S.cpu={...S.cpu,[n]:lv};
+    if(!S.on)S.min=+$('#min').value;
+    S.names[i]=n;render();
+  },
   close(){$('#win').close();render()},
   new(){
     if(S.on&&!confirm('Commencer une nouvelle partie ?'))return;
-    $('#win').close();S={names:S.names,min:S.min,moves:[],log:[],on:false};edit=null;val='';note=[];render();
+    $('#win').close();S={names:S.names,cpu:S.cpu,min:S.min,moves:[],log:[],on:false};edit=null;val='';note=[];render();
   },
   look(){setLook((look+1)%3);store('look',look);render()}
 };
