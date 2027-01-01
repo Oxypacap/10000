@@ -31,9 +31,17 @@ dialog{margin:auto;border:0;border-radius:20px;padding:24px;background:var(--ivo
 .die i{width:9px;height:9px;border-radius:50%}.die i.on{background:#1d241f}.die.sel{background:var(--gold);transform:translateY(-6px)}.saisie .die:disabled{opacity:.5}
 .anim .die{animation:roll .45s ease-out}@keyframes roll{from{transform:rotate(-200deg) scale(.6)}}
 .act{display:flex;gap:8px}.act button{flex:1}select{border-radius:10px;padding:8px;background:var(--ivory);color:var(--ink);border:1px solid #8888}
+.head{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left}.head>div{min-width:0}.saisie .head h2{font-size:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.head small{display:block}
+.pts{text-align:right}.pts b{font:700 32px Georgia,serif}
+.infos{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #8884;margin-top:4px;padding-top:3px}.infos i{font-style:normal;font-weight:700;opacity:.2;margin-right:6px}.infos i.on{opacity:1;color:var(--red)}
+#flash{position:fixed;inset:0;z-index:9;background:#000b;display:grid;place-items:center;padding:20px;text-align:center}#flash[hidden]{display:none}
+#flash div{width:100%;max-width:360px;background:var(--red);color:#fff;border:5px solid var(--gold);border-radius:22px;padding:22px;animation:blink .6s steps(2,start) 5}
+#flash span{font-size:52px}#flash h2{font-size:34px}#flash p{font-size:19px;font-weight:700;margin:10px 0}
+@keyframes blink{50%{background:var(--gold);color:#1d241f}}
+@media(prefers-reduced-motion:reduce){#flash div{animation:none}}
 </style></head><body><main>
 <img id="ban" src="entete.jpg" alt="10 000" onerror="this.remove()"><header><h1>10 000</h1><div class="row"><button data-a="theme" aria-label="Mode sombre">◐</button><button data-a="new">Nouvelle</button></div></header>
-<div id="app"></div></main><dialog id="win"></dialog>
+<div id="app"></div></main><dialog id="win"></dialog><div id="flash" role="alert" hidden></div>
 <script>
 const C=['#4ea8ff','#ff6b5e','#59c96b','#f2c14e','#c98b5a','#ff9a3c','#b9c0c7','#ff85b8','#b48cff'];
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
@@ -91,9 +99,15 @@ function dicePanel(p,k){
   const bust=!m||p.t+d.turn+m>10000,over=p.t+total>10000,ok=pts>0&&!over,low=!p.in&&total<(S.min||450);
   const pips={1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
   const info=bust?(m?'Dépasse 10 000 : croix':'Aucun point : tour perdu'):pts<0?'Un dé choisi ne rapporte rien':over?'Dépasse 10 000 : gardez moins de dés':!d.sel.length?'Touchez les dés à garder':low?'Il faut '+(S.min||450)+' pour entrer':'Noter ou relancer';
-  return`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}"><h2>${esc(p.n)} : ${fmt(p.t)}</h2><div class="big" aria-live="polite">${fmt(bust?0:total)}</div><small>${info}</small></div>
+  return`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,'Au tour de')}<div class="big" aria-live="polite">${fmt(bust?0:total)}</div><small>${info}</small></div>
   <div class="des ${anim?'anim':''}">${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${pips[f].includes(c)?'on':''}"></i>`).join('')}</button>`).join('')}</div>
   <div class="act">${bust?'<button class="red" data-a="cross">✗ Joueur suivant</button>':`<button data-a="again" ${ok?'':'disabled'}>🎲 Relancer ${d.left-d.sel.length||5} dé(s)</button><button class="gold" data-a="keep" ${ok&&!low?'':'disabled'}>Noter ${fmt(total)}</button>`}</div></div>`;
+}
+
+function flash(list){
+  const f=$('#flash'),g=list.some(m=>m.includes('gomme'));
+  f.innerHTML=`<div><span>${g?'🧽':'✗✗✗'}</span><h2>${g?'Gommage !':'Pénalité !'}</h2>${list.map(m=>`<p>${esc(m)}</p>`).join('')}<small>Touchez pour fermer</small></div>`;
+  f.hidden=false;
 }
 
 function play(v,r){
@@ -101,6 +115,7 @@ function play(v,r){
   if(edit!==null){S.log.push({i:edit,v:S.moves[edit].v,r:S.moves[edit].r});S.moves[edit].v=v;delete S.moves[edit].r;edit=null}
   else{if(before.turn<0)return;S.dice=null;S.log.push(null);S.moves.push({p:before.turn,v,r})}
   const after=replay();note=after.msg;val='';
+  if(note.length)flash(note);
   const w=after.P.filter((p,i)=>p.t==10000&&before.P[i].t!=10000);
   render();
   if(w.length){
@@ -115,7 +130,12 @@ function setup(){
   <div class="chips">${free.map(n=>`<button data-a="pick" data-v="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
   <small>Touchez un nom ci-dessous pour le retirer. L’ordre est celui du jeu.</small>
   <div class="chips">${S.names.map((n,i)=>`<button data-a="drop" data-v="${i}" style="border-left:8px solid ${C[i]}">${i+1}. ${esc(n)}</button>`).join('')}</div>
-  <p style="margin-bottom:12px">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p><button class="gold" data-a="start" style="width:100%" ${S.names.length?'':'disabled'}>Lancer la partie</button></div>`;
+  <p style="margin-bottom:12px">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p><p style="margin-bottom:8px">Avec quels dés jouez-vous ?</p><div class="act" style="margin-bottom:12px">${[['reel','Dés réels'],['virtuel','🎲 Dés virtuels']].map(([k,t])=>`<button class="${S.mode==k?'gold':''}" data-a="mode" data-v="${k}" aria-pressed="${S.mode==k}">${t}</button>`).join('')}</div><button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
+}
+
+function head(p,label){
+  return`<div class="head"><div><small>${label}</small><h2>${esc(p.n)}</h2></div><div class="pts"><b>${fmt(p.t)}</b><small>reste ${fmt(10000-p.t)}</small></div></div>
+  <div class="infos"><span aria-label="${p.x} croix sur 3">${[0,1,2].map(i=>`<i class="${i<p.x?'on':''}">✗</i>`).join('')}</span><small>${p.in?'':'Il faut '+(S.min||450)+' pour entrer'}</small></div>`;
 }
 
 function starters(p){
@@ -128,10 +148,8 @@ function starters(p){
 function game({P,turn}){
   const k=edit!==null?S.moves[edit].p:turn,p=P[k];
   const key=(t,a,v='',c='')=>`<button class="${c}" data-a="${a}" data-v="${v}">${t}</button>`;
-  const card=p&&edit===null&&S.dice?dicePanel(p,k):p?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}"><small>${edit!==null?'Correction d’un tour de':'Au tour de'}</small><h2>${esc(p.n)}</h2>
-  <small>${fmt(p.t)} points, reste ${fmt(10000-p.t)}. Croix : ${p.x} / 3${p.in?'':'. Il faut '+(S.min||450)+' pour entrer'}</small>
-  <div class="big" aria-live="polite">${val?fmt(+val):'0'}</div></div>
-  <div class="pad">${edit===null?starters(p):''}${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
+  const card=p&&edit===null&&S.dice?dicePanel(p,k):p&&S.mode=='virtuel'?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,'Au tour de')}</div><div class="pad">${starters(p)}</div></div>`:p?`<div class="saisie"><div class="card" style="border-top:8px solid ${C[k]}">${head(p,edit!==null?'Correction':'Au tour de')}<div class="big" aria-live="polite">${val?fmt(+val):'0'}</div></div>
+  <div class="pad">${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
   ${[1,2,3,4,5,6,7,8,9].map(d=>key(d,'digit',d)).join('')}${key('⌫','del')}${key(0,'digit',0)}${key('50','digit','50')}
   ${key('✗ Croix','cross','','red')}<button class="gold" data-a="ok" style="grid-column:span 2">Valider</button></div></div>`:'<div class="saisie"><div class="card"><h2>Partie terminée</h2></div></div>';
   const rank=P.map((q,i)=>({...q,i})).sort((a,b)=>b.t-a.t);
@@ -140,7 +158,7 @@ function game({P,turn}){
 
 function sheet({P}){
   const rows=Math.max(0,...P.map(p=>p.c.length));
-  return`<p><small>Touchez un score pour le corriger, un nom pour le changer.</small></p><div class="card scroll"><table><tr>${P.map((p,i)=>`<th data-a="rename" data-v="${i}" style="border-bottom:4px solid ${C[i]}">${esc(p.n)}</th>`).join('')}</tr>
+  return`<p><small>${S.mode=='virtuel'?'Touchez un nom pour le changer.':'Touchez un score pour le corriger, un nom pour le changer.'}</small></p><div class="card scroll"><table><tr>${P.map((p,i)=>`<th data-a="rename" data-v="${i}" style="border-bottom:4px solid ${C[i]}">${esc(p.n)}</th>`).join('')}</tr>
   ${Array.from({length:rows},(_,r)=>`<tr>${P.map(p=>{const c=p.c[r];return c?`<td data-a="edit" data-v="${c.i}">${c.v}</td>`:'<td></td>'}).join('')}</tr>`).join('')}
   <tr>${P.map(p=>`<th>${fmt(p.t)}</th>`).join('')}</tr></table></div>`;
 }
@@ -178,6 +196,7 @@ const act={
   add(){addName($('#name').value);$('#name')?.focus()},
   pick:addName,
   drop(i){S.names.splice(i,1);render()},
+  mode(m){S.min=+$('#min').value;S.mode=m;render()},
   start(){S.min=+$('#min').value;S.on=true;tab='jeu';render()},
   roll(){S.dice={p:replay().turn,turn:0,left:5};note=[];val='';throwDice()},
   die(i){const a=S.dice.sel,j=a.indexOf(+i);j<0?a.push(+i):a.splice(j,1);render()},
@@ -190,14 +209,14 @@ const act={
   ok(){const v=+val;if(v<50||v%50){note=['Saisissez un multiple de 50, ou touchez Croix.'];render()}else play(v)},
   cross(){play(0)},
   undo(){
-    $('#win').close();
+    $('#win').close();$('#flash').hidden=true;
     if(edit!==null)edit=null;
     else if(S.dice){if(confirm('Abandonner ce lancer ?'))S.dice=null}
     else if(S.log.length){const l=S.log.pop();if(l)Object.assign(S.moves[l.i],{v:l.v,r:l.r});else S.moves.pop()}
     val='';note=[];render();
   },
   tab(t){tab=t;note=[];render()},
-  edit(i){edit=+i;val=String(S.moves[i].v||'');tab='jeu';note=[];render()},
+  edit(i){if(S.mode=='virtuel')return;edit=+i;val=String(S.moves[i].v||'');tab='jeu';note=[];render()},
   rename(i){const n=prompt('Nouveau nom',S.names[i])?.trim().slice(0,12);if(n&&!S.names.includes(n)){S.names[i]=n;render()}},
   close(){$('#win').close()},
   new(){
@@ -208,6 +227,7 @@ const act={
 };
 function setTheme(d){document.documentElement.dataset.t=d?'dark':''}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act[b.dataset.a](b.dataset.v)});
+$('#flash').addEventListener('click',e=>e.currentTarget.hidden=true);
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='name')act.add()});
 setTheme(load('dark',matchMedia('(prefers-color-scheme: dark)').matches));
 render();
