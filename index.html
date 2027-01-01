@@ -123,6 +123,7 @@ const face=(f)=>[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${f&&{1:[4],2:[2,6],3:[2,4
 const keptDice=a=>(a||[]).map(f=>`<button class="die kept" disabled aria-label="Dé gardé ${f}">${face(f)}</button>`).join('');
 // Cadre unique, de hauteur fixe, pour tous les modes
 function card(p,k,label,big,info){
+  if(cpu(p.n)>=0&&!/croix|perdu/.test(info))info='🤖 L’ordinateur joue…';
   return`<div class="card cadre" style="--c:${C[k]}">${head(p,label)}<div class="big" aria-live="polite">${big}</div><small class="info">${info}</small></div>`;
 }
 function dicePanel(p,k){
@@ -172,7 +173,7 @@ function setup(){
   <div><h3>Ordre de jeu</h3>${S.names.map((n,i)=>`<div class="item"><button data-a="drop" data-v="${i}" data-sw="-1" style="background:${C[i]};color:#111">${i+1}. ${esc(n)}</button>${i?`<button class="up" data-a="up" data-v="${i}" aria-label="Monter">▲</button>`:''}</div>`).join('')}</div></div>
   <p style="margin:12px 0">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p>
   <p style="margin-bottom:8px">Avec quels dés jouez-vous ?</p><div class="act" style="margin-bottom:12px">${[['reel','Dés réels'],['virtuel','Dés virtuels']].map(([k,t])=>`<button class="${S.mode==k?'gold':''}" data-a="mode" data-v="${k}">${t}</button>`).join('')}</div>
-  <button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
+  ${S.mode=='virtuel'?`<p style="margin-bottom:6px">Ajouter un joueur ordinateur :</p><div class="act" style="margin-bottom:12px">${LV.map((l,i)=>`<button data-a="bot" data-v="${i}">🤖 ${l}</button>`).join('')}</div>`:''}<button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
 }
 
 function head(p,label){
@@ -228,6 +229,7 @@ function render(){
   $('#menu').innerHTML=(S.on?m('tab','jeu',svg('M4 4h16v16H4zM8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1'),'Jeu',tab=='jeu')+m('tab','feuille',svg('M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1'),'Scores',tab=='feuille')+m('tab','graph',svg('M4 20V11M12 20V4M20 20v-6'),'Graphique et statistiques',tab=='graph'):'')+m('look','',svg(['M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z','M5 4h14v10l-6 6H5zM13 20v-6h6','M12 8a4 4 0 1 0 .1 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1 1M18 18l1 1M19 5l-1 1M6 18l-1 1'][look]),['Passer en mode nuit','Passer en mode post-it','Passer en mode clair'][look])+(S.on?m('new','',svg('M12 5v14M5 12h14'),'Nouvelle partie'):'');
   if(!S.on){$('#app').innerHTML=setup();return}
   const R=replay();
+  schedule(R);
   if(edit===null&&S.dice&&S.dice.p!==R.turn){S.dice=null;store('game',S)}
   $('#app').innerHTML=note.map(m=>`<div class="msg" role="status">${esc(m)}</div>`).join('')+
   ({jeu:game,feuille:sheet,graph:chart})[tab](R);
@@ -239,8 +241,58 @@ function addName(n){
   if(S.names.length>=9)return alert('9 joueurs maximum.');
   if(S.names.some(x=>x.toLowerCase()==n.toLowerCase()))return alert('Ce nom est déjà pris.');
   S.names.push(n);
-  if(!known.includes(n)){known.push(n);store('players',known)}
+  if(cpu(n)<0&&!known.includes(n)){known.push(n);store('players',known)}
   render();
+}
+
+const LV=['Prudent','Équilibré','Audacieux'];
+const cpu=n=>LV.findIndex(l=>n.startsWith('🤖 '+l));
+let timer,odds;
+// Pour 1 à 5 dés : risque de ne rien marquer et gain moyen sinon (calcul exact)
+function table(){
+  if(odds)return odds;odds=[];
+  for(let n=1;n<=5;n++){
+    let bust=0,sum=0;const all=6**n;
+    for(let i=0;i<all;i++){
+      const r=Array.from({length:n},(_,j)=>Math.floor(i/6**j)%6+1),v=score(r.filter(f=>scores(f,r)));
+      v?sum+=v:bust++;
+    }
+    odds[n]={b:bust/all,g:sum/(all-bust)};
+  }
+  return odds;
+}
+const rollValue=(t,n)=>(1-table()[n].b)*(t+table()[n].g);
+function choose(p,d,lv){
+  let best;
+  for(let m=1;m<1<<d.roll.length;m++){
+    const sel=d.roll.map((_,i)=>i).filter(i=>m>>i&1),pts=score(sel.map(i=>d.roll[i])),total=d.turn+pts;
+    if(pts<=0||p.t+total>10000)continue;
+    const left=d.left-sel.length||5,can=p.in||total>=(S.min||450);
+    const value=lv==0?pts*10-sel.length:lv==2?(sel.length==d.left?1e5+pts:pts+80*left):Math.max(can?total:0,rollValue(total,left));
+    if(!best||value>best.value)best={sel,total,left,can,value};
+  }
+  const {total,left}=best;
+  best.stop=best.can&&(p.t+total==10000||(lv==0?total>=300||left<=2:lv==2?total>=1000||(left==1&&total>=500):rollValue(total,left)<=total));
+  return best;
+}
+function botStep(){
+  if(!$('#flash').hidden||$('#win').open||tab!='jeu')return;
+  const {P,turn}=replay(),p=P[turn];if(!p)return;
+  const lv=cpu(p.n),d=S.dice;if(lv<0)return;
+  if(!d){
+    const r=S.moves.at(-1)?.r;
+    const take=r&&p.t+r.turn+50<=10000&&(lv==2||(lv==0?r.left>=3:rollValue(r.turn,r.left)>rollValue(0,5)));
+    return take?act.resume():act.roll();
+  }
+  const m=smallest(d.roll);
+  if(!m||p.t+d.turn+m>10000)return act.cross();
+  const c=choose(p,d,lv);
+  if(String([...d.sel].sort())!=String(c.sel)){d.sel=c.sel;return render()}
+  c.stop?act.keep():act.again();
+}
+function schedule({P,turn}){
+  clearTimeout(timer);
+  if(S.on&&S.mode=='virtuel'&&P[turn]&&cpu(P[turn].n)>=0)timer=setTimeout(botStep,1300);
 }
 
 const act={
@@ -249,7 +301,8 @@ const act={
   forget(n){if(confirm('Supprimer '+n+' des joueurs mémorisés ?')){known=known.filter(x=>x!==n);store('players',known);S.min=+$('#min').value;render()}},
   up(i){i=+i;S.min=+$('#min').value;[S.names[i-1],S.names[i]]=[S.names[i],S.names[i-1]];render()},
   drop(i){S.names.splice(i,1);render()},
-  mode(m){S.min=+$('#min').value;S.mode=m;render()},
+  bot(i){S.min=+$('#min').value;const base='🤖 '+LV[i];let n=base,k=2;while(S.names.includes(n))n=base+' '+k++;addName(n)},
+  mode(m){S.min=+$('#min').value;if(m=='reel')S.names=S.names.filter(n=>cpu(n)<0);S.mode=m;render()},
   start(){S.min=+$('#min').value;S.on=true;tab='jeu';render()},
   roll(){S.dice={p:replay().turn,turn:0,left:5,kept:[]};note=[];val='';throwDice()},
   die(i){const a=S.dice.sel,j=a.indexOf(+i);j<0?a.push(+i):a.splice(j,1);render()},
@@ -264,14 +317,17 @@ const act={
   undo(){
     $('#win').close();$('#flash').hidden=true;
     if(edit!==null)edit=null;
-    else if(S.dice){if(confirm('Abandonner ce lancer ?'))S.dice=null}
-    else if(S.log.length){const l=S.log.pop();if(l)Object.assign(S.moves[l.i],{v:l.v,r:l.r});else S.moves.pop()}
+    else if(S.dice&&cpu(S.names[S.dice.p])<0){if(confirm('Abandonner ce lancer ?'))S.dice=null}
+    else if(S.log.length){
+      S.dice=null;
+      do{const l=S.log.pop();if(l)Object.assign(S.moves[l.i],{v:l.v,r:l.r});else S.moves.pop()}while(S.log.length&&cpu(S.names[replay().turn]||'')>=0);
+    }
     val='';note=[];render();
   },
   tab(t){tab=t;note=[];render()},
   edit(i){if(S.mode=='virtuel')return;edit=+i;val=String(S.moves[i].v||'');tab='jeu';note=[];render()},
-  rename(i){const n=prompt('Nouveau nom',S.names[i])?.trim().slice(0,12);if(n&&!S.names.includes(n)){S.names[i]=n;render()}},
-  close(){$('#win').close()},
+  rename(i){if(cpu(S.names[i])>=0)return;const n=prompt('Nouveau nom',S.names[i])?.trim().slice(0,12);if(n&&!S.names.includes(n)){S.names[i]=n;render()}},
+  close(){$('#win').close();render()},
   new(){
     if(S.on&&!confirm('Commencer une nouvelle partie ?'))return;
     $('#win').close();S={names:S.names,min:S.min,moves:[],log:[],on:false};edit=null;val='';note=[];render();
@@ -286,8 +342,12 @@ function setLook(v){
 let sx=0;
 document.addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
 document.addEventListener('touchend',e=>{const b=e.target.closest('[data-sw]');if(b&&(e.changedTouches[0].clientX-sx)*b.dataset.sw>40){e.preventDefault();act[b.dataset.a](b.dataset.v)}});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act[b.dataset.a](b.dataset.v)});
-$('#flash').addEventListener('click',e=>e.currentTarget.hidden=true);
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;
+  const a=b.dataset.a,R=S.on&&replay();
+  if(R&&R.P[R.turn]&&cpu(R.P[R.turn].n)>=0&&['roll','resume','die','again','keep','cross'].includes(a))return;
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch{}
+  act[a](b.dataset.v)});
+$('#flash').addEventListener('click',e=>{e.currentTarget.hidden=true;render()});
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='name')act.add()});
 setLook(load('look',load('paper',false)?2:load('dark',matchMedia('(prefers-color-scheme: dark)').matches)?1:0));
 render();
