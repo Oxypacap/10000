@@ -44,8 +44,21 @@ dialog{margin:auto;border:0;border-radius:20px;padding:24px;background:var(--ivo
 .saisie .des{height:56px}.saisie .act button{padding:12px 6px;white-space:nowrap;font-size:15px}.saisie .act .undo{flex:0 0 52px;font-size:20px}
 .des+.act{height:100px}.saisie .act.choix{display:grid;grid-template-columns:52px 1fr;grid-template-rows:1fr 1fr}
 .saisie .act.choix .undo{grid-row:1/3}.saisie .act.choix button{padding:4px 6px;white-space:normal}.choix .seul{grid-row:1/3}
+.ico{width:26px;height:26px;margin:0;display:block;margin-inline:auto;fill:none;stroke:#1d241f;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+:root[data-t=dark] #menu button:not(.gold) .ico{stroke:var(--ink)}
+#ban[hidden]{display:none}#ban:not([hidden])+h1{display:none}#ban[hidden]+h1{display:block}
+.card,.rank,dialog,.listes>div{border:2px solid var(--gold)}.saisie{border:2px solid var(--gold);padding-inline:6px}.rank{border-radius:14px;padding:4px}
+.saisie .cadre{height:190px}.head{background:var(--c);color:#111;border-radius:10px;padding:2px 10px}
+.rank li{border-left:10px solid var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);border-radius:8px;margin:2px 0}.rank .cur{background:var(--c);color:#111;font-weight:700}
+.die.sel{outline:3px solid #c0392b}.die.kept{outline:3px dashed var(--gold);transform:translateY(8px);opacity:.85!important}.die.kept:has(+.die:not(.kept)){margin-right:8px}.anim .die.kept{animation:none}
+.listes{display:grid;grid-template-columns:1fr 1fr;gap:8px}.listes>div{border-radius:12px;padding:6px}.item{display:flex;gap:4px;margin-top:8px}.item button{flex:1;padding:9px 4px;touch-action:pan-y}.item .up{flex:0 0 34px}
+.feu{position:absolute;left:50%;top:40%;width:8px;height:8px;border-radius:50%;opacity:0;pointer-events:none;animation:feu 1.4s ease-out 3}@keyframes feu{0%{opacity:1}100%{transform:translate(var(--x),var(--y));opacity:0}}dialog{overflow:hidden}
+:root[data-skin=papier]{--felt:#fdfcf5;--deep:#f3efe0;--ivory:#fff3a3;--ink:#2b2b33;--gold:#d9a520}
+:root[data-skin=papier] body{color:#2b2b33;font-family:"Bradley Hand","Noteworthy",casual,cursive;background:repeating-linear-gradient(#fdfcf5 0 27px,#b8d4ee 27px 28px)}
+:root[data-skin=papier] h1{color:#2b2b33}:root[data-skin=papier] .card{box-shadow:3px 5px 8px #0003;border-radius:3px}
+:root[data-skin=papier] .saisie{background:#f3efe0}:root[data-skin=papier] .ico{stroke:#2b2b33}
 </style></head><body><main>
-<img id="ban" src="entete.jpg" alt="10 000" onerror="this.remove()"><h1>10 000</h1><nav id="menu" aria-label="Menu"></nav>
+<img id="ban" src="entete.jpg" alt="10 000" onerror="this.hidden=true" onload="this.hidden=false"><h1>10 000</h1><nav id="menu" aria-label="Menu"></nav>
 <div id="app"></div></main><dialog id="win"></dialog><div id="flash" role="alert" hidden></div>
 <script>
 const C=['#4ea8ff','#ff6b5e','#59c96b','#f2c14e','#c98b5a','#ff9a3c','#b9c0c7','#ff85b8','#b48cff'];
@@ -102,23 +115,34 @@ function throwDice(){
 const btn=(a,t,c='',off=false,label='')=>`<button class="${c}" data-a="${a}" ${off?'disabled':''} ${label?`aria-label="${label}"`:''}>${t}</button>`;
 const undoBtn=()=>btn('undo','↶','undo',!S.log.length&&!S.dice,'Annuler');
 const face=(f)=>[0,1,2,3,4,5,6,7,8].map(c=>`<i class="${f&&{1:[4],2:[2,6],3:[2,4,6],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]}[f].includes(c)?'on':''}"></i>`).join('');
+const keptDice=a=>(a||[]).map(f=>`<button class="die kept" disabled aria-label="Dé gardé ${f}">${face(f)}</button>`).join('');
 // Cadre unique, de hauteur fixe, pour tous les modes
 function card(p,k,label,big,info){
-  return`<div class="card cadre" style="border-top:8px solid ${C[k]}">${head(p,label)}<div class="big" aria-live="polite">${big}</div><small class="info">${info}</small></div>`;
+  return`<div class="card cadre" style="--c:${C[k]}">${head(p,label)}<div class="big" aria-live="polite">${big}</div><small class="info">${info}</small></div>`;
 }
 function dicePanel(p,k){
   const d=S.dice,pts=score(d.sel.map(i=>d.roll[i])),total=d.turn+Math.max(0,pts),m=smallest(d.roll);
   const bust=!m||p.t+d.turn+m>10000,over=p.t+total>10000,ok=pts>0&&!over,low=!p.in&&total<(S.min||450);
   const info=bust?(m?'Dépasse 10 000 : croix':'Aucun point : tour perdu'):pts<0?'Un dé choisi ne rapporte rien':over?'Trop de points : gardez moins de dés':!d.sel.length?'Touchez les dés à garder':low?'Il faut '+(S.min||450)+' pour entrer':'Noter ou relancer';
   return`<div class="saisie">${card(p,k,'Au tour de',fmt(bust?0:total),info)}
-  <div class="des ${anim?'anim':''}">${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${face(f)}</button>`).join('')}</div>
-  <div class="act">${undoBtn()}${bust?btn('cross','✗ Suivant','red'):btn('again',`🎲 Relancer ${d.left-d.sel.length||5}`,'',!ok)+btn('keep',`✓ Noter ${fmt(total)}`,'gold',!ok||low)}</div></div>`;
+  <div class="des ${anim?'anim':''}">${keptDice(d.kept)}${d.roll.map((f,i)=>`<button class="die ${d.sel.includes(i)?'sel':''}" data-a="die" data-v="${i}" aria-label="Dé ${f}" aria-pressed="${d.sel.includes(i)}" ${bust||!scores(f,d.roll)?'disabled':''}>${face(f)}</button>`).join('')}</div>
+  <div class="act choix">${undoBtn()}${bust?btn('cross','✗ Marquer la croix et passer au suivant','red seul'):btn('again',`↻ Relancer les ${d.left-d.sel.length||5} dé(s) restants`,'',!ok)+btn('keep',`✓ Noter ${fmt(total)} pts et passer la main`,'gold',!ok||low)}</div></div>`;
 }
 
+let ac;
+function sound(win){
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+  (win?[523,659,784,1047,784,1047]:[392,330,262,196]).forEach((f,i)=>{
+    const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*(win?.13:.25);
+    o.type=win?'triangle':'sawtooth';o.frequency.value=f;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);
+    o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.3)});
+  }catch{}
+}
+const boom=()=>Array.from({length:60},(_,i)=>{const a=i*.7,r=60+i%5*30;return`<b class="feu" style="--x:${Math.cos(a)*r}px;--y:${Math.sin(a)*r}px;background:${C[i%9]};animation-delay:${i%3*.4}s"></b>`}).join('');
 function flash(list){
   const f=$('#flash'),g=list.some(m=>m.includes('gomme'));
-  f.innerHTML=`<div><span>${g?'🧽':'✗✗✗'}</span><h2>${g?'Gommage !':'Pénalité !'}</h2>${list.map(m=>`<p>${esc(m)}</p>`).join('')}<small>Touchez pour fermer</small></div>`;
-  f.hidden=false;
+  f.innerHTML=`<div><span>😢</span><h2>${g?'Gommage !':'Pénalité !'}</h2>${list.map(m=>`<p>${esc(m)}</p>`).join('')}<small>Touchez pour fermer</small></div>`;
+  f.hidden=false;sound(false);
 }
 
 function play(v,r){
@@ -130,18 +154,20 @@ function play(v,r){
   const w=after.P.filter((p,i)=>p.t==10000&&before.P[i].t!=10000);
   render();
   if(w.length){
-    $('#win').innerHTML=`<p style="font-size:56px">🏆</p><h2>${esc(w[0].n)} atteint 10 000 !</h2><button class="gold" data-a="close">Continuer la partie</button><button data-a="new">Nouvelle partie</button><button data-a="undo">Annuler ce tour</button>`;
-    $('#win').showModal();
+    $('#win').innerHTML=`${boom()}<p style="font-size:56px">🏆</p><h2>${esc(w[0].n)} atteint 10 000 !</h2><button class="gold" data-a="close">Continuer la partie</button><button data-a="new">Nouvelle partie</button><button data-a="undo">Annuler ce tour</button>`;
+    $('#win').showModal();sound(true);
   }
 }
 
 function setup(){
   const free=known.filter(n=>!S.names.includes(n));
-  return`<div class="card"><h2>Qui joue ?</h2><div class="row" style="margin-top:10px"><input id="name" maxlength="12" placeholder="Prénom" aria-label="Prénom"><button class="gold" data-a="add">Ajouter</button></div>
-  <div class="chips">${free.map(n=>`<button data-a="pick" data-v="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>
-  <small>Touchez un nom ci-dessous pour le retirer. L’ordre est celui du jeu.</small>
-  <div class="chips">${S.names.map((n,i)=>`<button data-a="drop" data-v="${i}" style="border-left:8px solid ${C[i]}">${i+1}. ${esc(n)}</button>`).join('')}</div>
-  <p style="margin-bottom:12px">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p><p style="margin-bottom:8px">Avec quels dés jouez-vous ?</p><div class="act" style="margin-bottom:12px">${[['reel','Dés réels'],['virtuel','🎲 Dés virtuels']].map(([k,t])=>`<button class="${S.mode==k?'gold':''}" data-a="mode" data-v="${k}" aria-pressed="${S.mode==k}">${t}</button>`).join('')}</div><button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
+  return`<div class="card"><h2>Qui joue ?</h2><div class="row" style="margin-top:10px"><input id="name" maxlength="12" placeholder="Nouveau joueur" aria-label="Prénom"><button class="gold" data-a="add">Ajouter</button></div>
+  <p style="margin:8px 0"><small>Glissez ou touchez un nom pour le changer de liste. ▲ le fait monter.</small></p>
+  <div class="listes"><div><h3>Disponibles</h3>${free.map(n=>`<div class="item"><button data-a="pick" data-v="${esc(n)}" data-sw="1">${esc(n)} →</button></div>`).join('')}</div>
+  <div><h3>Ordre de jeu</h3>${S.names.map((n,i)=>`<div class="item"><button data-a="drop" data-v="${i}" data-sw="-1" style="background:${C[i]};color:#111">${i+1}. ${esc(n)}</button>${i?`<button class="up" data-a="up" data-v="${i}" aria-label="Monter">▲</button>`:''}</div>`).join('')}</div></div>
+  <p style="margin:12px 0">Points pour entrer : <select id="min" aria-label="Score minimal d’entrée">${[450,500,750,1000].map(v=>`<option ${v==(S.min||450)?'selected':''}>${v}</option>`).join('')}</select></p>
+  <p style="margin-bottom:8px">Avec quels dés jouez-vous ?</p><div class="act" style="margin-bottom:12px">${[['reel','Dés réels'],['virtuel','Dés virtuels']].map(([k,t])=>`<button class="${S.mode==k?'gold':''}" data-a="mode" data-v="${k}">${t}</button>`).join('')}</div>
+  <button class="gold" data-a="start" style="width:100%" ${S.names.length&&S.mode?'':'disabled'}>Lancer la partie</button></div>`;
 }
 
 function head(p,label){
@@ -158,19 +184,19 @@ function game({P,turn}){
   else if(S.mode=='virtuel'){
     const r=S.moves.at(-1)?.r;
     zone=`<div class="saisie">${card(p,k,'Au tour de',r?fmt(r.turn):'0',r?'Reprendre ce score ou repartir de 0 ?':'Lancez les dés')}
-    <div class="des">${Array.from({length:r?r.left:5},()=>`<button class="die" disabled aria-hidden="true">${face(0)}</button>`).join('')}</div>
+    <div class="des">${keptDice(r?.kept)}${Array.from({length:r?r.left:5},()=>`<button class="die" disabled aria-hidden="true">${face(0)}</button>`).join('')}</div>
     <div class="act choix">${undoBtn()}${r?btn('resume',`↪ Reprendre ${fmt(r.turn)} pts avec ${r.left} dé(s)`,'gold',p.t+r.turn+50>10000)+btn('roll','⟳ Repartir de 0 avec 5 dés'):btn('roll','🎲 Lancer les dés','gold seul')}</div></div>`;
   }else zone=`<div class="saisie">${card(p,k,edit!==null?'Correction':'Au tour de',val?fmt(+val):'0','Saisissez les points du tour')}
     <div class="pad">${[100,500,1000].map(q=>key('+'+fmt(q),'plus',q,'q')).join('')}
     ${[1,2,3,4,5,6,7,8,9].map(d=>key(d,'digit',d)).join('')}${key('⌫','del')}${key(0,'digit',0)}${key('50','digit','50')}</div>
     <div class="act" style="margin-top:6px">${undoBtn()}${btn('cross','✗ Croix','red')}${btn('ok','✓ Valider','gold')}</div></div>`;
   const rank=P.map((q,i)=>({...q,i})).sort((a,b)=>b.t-a.t);
-  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol>`+zone;
+  return`<ol class="rank">${rank.map(q=>`<li class="${q.i==k?'cur':''}" style="--c:${C[q.i]}"><span>${1+rank.filter(r=>r.t>q.t).length}</span><span class="dot" style="background:${C[q.i]}"></span><span>${esc(q.n)} ${'✗'.repeat(q.x)}</span><b>${fmt(q.t)}${p&&q.i!=k?` <small>(${q.t>p.t?'+':''}${fmt(q.t-p.t)})</small>`:''}</b></li>`).join('')}</ol>`+zone;
 }
 
 function sheet({P}){
   const rows=Math.max(0,...P.map(p=>p.c.length));
-  return`<p><small>${S.mode=='virtuel'?'Touchez un nom pour le changer.':'Touchez un score pour le corriger, un nom pour le changer.'}</small></p><div class="card scroll"><table><tr>${P.map((p,i)=>`<th data-a="rename" data-v="${i}" style="border-bottom:4px solid ${C[i]}">${esc(p.n)}</th>`).join('')}</tr>
+  return`<p><small>${S.mode=='virtuel'?'Touchez un nom pour le changer.':'Touchez un score pour le corriger, un nom pour le changer.'}</small></p><div class="card scroll"><table><tr>${P.map((p,i)=>`<th data-a="rename" data-v="${i}" style="background:${C[i]};color:#111">${esc(p.n)}</th>`).join('')}</tr>
   ${Array.from({length:rows},(_,r)=>`<tr>${P.map(p=>{const c=p.c[r];return c?`<td data-a="edit" data-v="${c.i}">${c.v}</td>`:'<td></td>'}).join('')}</tr>`).join('')}
   <tr>${P.map(p=>`<th>${fmt(p.t)}</th>`).join('')}</tr></table></div>`;
 }
@@ -192,8 +218,9 @@ function chart({P,G}){
 
 function render(){
   store('game',S);
+  const svg=d=>`<svg class="ico" viewBox="0 0 24 24"><path d="${d}"/></svg>`;
   const m=(a,v,icon,label,on)=>`<button class="${on?'gold':''}" data-a="${a}" data-v="${v}" aria-label="${label}" title="${label}">${icon}</button>`;
-  $('#menu').innerHTML=(S.on?m('tab','jeu','🎲','Jeu',tab=='jeu')+m('tab','feuille','📋','Scores',tab=='feuille')+m('tab','graph','📊','Graphique et statistiques',tab=='graph'):'')+m('theme','','🌓','Mode clair ou sombre')+(S.on?m('new','','➕','Nouvelle partie'):'');
+  $('#menu').innerHTML=(S.on?m('tab','jeu',svg('M4 4h16v16H4zM8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1'),'Jeu',tab=='jeu')+m('tab','feuille',svg('M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1'),'Scores',tab=='feuille')+m('tab','graph',svg('M4 20V11M12 20V4M20 20v-6'),'Graphique et statistiques',tab=='graph'):'')+m('skin','',svg('M4 20l1-4L16 5l3 3L8 19zM14 7l3 3'),'Changer de style')+m('theme','',svg('M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z'),'Mode clair ou sombre')+(S.on?m('new','',svg('M12 5v14M5 12h14'),'Nouvelle partie'):'');
   if(!S.on){$('#app').innerHTML=setup();return}
   const R=replay();
   if(edit===null&&S.dice&&S.dice.p!==R.turn){S.dice=null;store('game',S)}
@@ -214,14 +241,15 @@ function addName(n){
 const act={
   add(){addName($('#name').value);$('#name')?.focus()},
   pick:addName,
+  up(i){i=+i;S.min=+$('#min').value;[S.names[i-1],S.names[i]]=[S.names[i],S.names[i-1]];render()},
   drop(i){S.names.splice(i,1);render()},
   mode(m){S.min=+$('#min').value;S.mode=m;render()},
   start(){S.min=+$('#min').value;S.on=true;tab='jeu';render()},
-  roll(){S.dice={p:replay().turn,turn:0,left:5};note=[];val='';throwDice()},
+  roll(){S.dice={p:replay().turn,turn:0,left:5,kept:[]};note=[];val='';throwDice()},
   die(i){const a=S.dice.sel,j=a.indexOf(+i);j<0?a.push(+i):a.splice(j,1);render()},
-  again(){const d=S.dice;d.turn+=score(d.sel.map(i=>d.roll[i]));d.left=d.left-d.sel.length||5;throwDice()},
-  keep(){const d=S.dice,v=d.turn+score(d.sel.map(i=>d.roll[i]));play(v,{turn:v,left:d.left-d.sel.length||5})},
-  resume(){const r=S.moves.at(-1).r;S.dice={p:replay().turn,turn:r.turn,left:r.left};note=[];val='';throwDice()},
+  again(){const d=S.dice;d.turn+=score(d.sel.map(i=>d.roll[i]));d.left=d.left-d.sel.length||5;d.kept=d.left==5?[]:(d.kept||[]).concat(d.sel.map(i=>d.roll[i]));throwDice()},
+  keep(){const d=S.dice,v=d.turn+score(d.sel.map(i=>d.roll[i]));const left=d.left-d.sel.length||5;play(v,{turn:v,left,kept:left==5?[]:(d.kept||[]).concat(d.sel.map(i=>d.roll[i]))})},
+  resume(){const r=S.moves.at(-1).r;S.dice={p:replay().turn,turn:r.turn,left:r.left,kept:r.kept||[]};note=[];val='';throwDice()},
   digit(d){if((val+d).length<=5)val=String(+(val+d));render()},
   plus(q){val=String(Math.min(99950,+val+ +q));render()},
   del(){val=val.slice(0,-1);render()},
@@ -242,13 +270,19 @@ const act={
     if(S.on&&!confirm('Commencer une nouvelle partie ?'))return;
     $('#win').close();S={names:S.names,min:S.min,moves:[],log:[],on:false};edit=null;val='';note=[];render();
   },
+  skin(){const p=document.documentElement.dataset.skin!='papier';setSkin(p);store('paper',p)},
   theme(){const d=document.documentElement.dataset.t!='dark';setTheme(d);store('dark',d)}
 };
+function setSkin(p){document.documentElement.dataset.skin=p?'papier':'';$('#ban').src=p?'entete-papier.jpg':'entete.jpg'}
+let sx=0;
+document.addEventListener('touchstart',e=>sx=e.touches[0].clientX,{passive:true});
+document.addEventListener('touchend',e=>{const b=e.target.closest('[data-sw]');if(b&&(e.changedTouches[0].clientX-sx)*b.dataset.sw>40){e.preventDefault();act[b.dataset.a](b.dataset.v)}});
 function setTheme(d){document.documentElement.dataset.t=d?'dark':''}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b)act[b.dataset.a](b.dataset.v)});
 $('#flash').addEventListener('click',e=>e.currentTarget.hidden=true);
 document.addEventListener('keydown',e=>{if(e.key=='Enter'&&e.target.id=='name')act.add()});
 setTheme(load('dark',matchMedia('(prefers-color-scheme: dark)').matches));
+setSkin(load('paper',false));
 render();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
